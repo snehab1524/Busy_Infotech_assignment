@@ -16,11 +16,23 @@ enum Role {
 enum ApplicationStatus {
   DRAFT
   SUBMITTED
+  SCREENING
   UNDER_REVIEW
+  ADDITIONAL_INFO_REQUIRED
+  DECISION_PENDING
   REVISION_REQUESTED
   APPROVED
   REJECTED
   WITHDRAWN
+  ARCHIVED
+}
+
+enum ProgramStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  CLOSED
+  ARCHIVED
 }
 
 enum AssignmentStatus {
@@ -28,6 +40,18 @@ enum AssignmentStatus {
   ACCEPTED
   DECLINED
   COMPLETED
+}
+
+enum ReviewStatus {
+  DRAFT
+  SUBMITTED
+}
+
+enum ConflictStatus {
+  NONE
+  POTENTIAL
+  CONFIRMED
+  RESOLVED
 }
 
 enum Recommendation {
@@ -52,144 +76,264 @@ enum NotificationType {
 }
 
 model User {
-  id              String @id @default(cuid())
-  name            String
-  email           String @unique
-  passwordHash    String
-  role            Role @default(REVIEWER)
-  active          Boolean @default(true)
-  createdAt       DateTime @default(now())
+  id                String                       @id @default(cuid())
+  name              String
+  email             String                       @unique
+  passwordHash      String
+  role              Role                         @default(REVIEWER)
+  active            Boolean                      @default(true)
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+  sessions          RefreshSession[]
+  applications      Application[]                @relation("ApplicantApplications")
+  assignments       ReviewAssignment[]
+  conflicts         ConflictOfInterest[]         @relation("ReviewerConflicts")
+  reportedConflicts ConflictOfInterest[]         @relation("ConflictReporter")
+  comments          Comment[]
+  notifications     Notification[]
+  auditEvents       AuditLog[]                   @relation("AuditActor")
+  reviewerProfile   ReviewerProfile?
+  uploadedDocuments ApplicationDocument[]        @relation("DocumentUploader")
+  resolvedConflicts ConflictOfInterest[]         @relation("ConflictResolver")
+  decisionHistory   ApplicationDecisionHistory[] @relation("DecisionActor")
+  statusHistory     ApplicationStatusHistory[]   @relation("StatusActor")
+}
+
+model ReviewerProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  organization    String?
+  expertise       String[] @default([])
+  experienceYears Int?
+  maxWorkload     Int      @default(5)
+  available       Boolean  @default(true)
   updatedAt       DateTime @updatedAt
-  sessions        RefreshSession[]
-  applications    Application[] @relation("ApplicantApplications")
-  assignments     ReviewAssignment[]
-  conflicts       ConflictOfInterest[] @relation("ReviewerConflicts")
-  reportedConflicts ConflictOfInterest[] @relation("ConflictReporter")
-  comments        Comment[]
-  notifications   Notification[]
-  auditEvents     AuditLog[] @relation("AuditActor")
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model RefreshSession {
-  id        String @id @default(cuid())
-  tokenHash String @unique
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
   userId    String
   expiresAt DateTime
   revokedAt DateTime?
-  createdAt DateTime @default(now())
-  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@index([userId])
 }
 
 model FundingRound {
-  id          String @id @default(cuid())
-  name        String
-  description String? @db.Text
-  opensAt     DateTime
-  closesAt    DateTime
-  budget      Decimal @db.Decimal(14,2)
-  active      Boolean @default(true)
-  createdAt   DateTime @default(now())
-  applications Application[]
+  id                  String            @id @default(cuid())
+  name                String
+  description         String?           @db.Text
+  eligibilityCriteria String?           @db.Text
+  opensAt             DateTime
+  closesAt            DateTime
+  reviewDeadline      DateTime?
+  budget              Decimal           @db.Decimal(14, 2)
+  minAward            Decimal?          @db.Decimal(14, 2)
+  maxAward            Decimal?          @db.Decimal(14, 2)
+  status              ProgramStatus     @default(ACTIVE)
+  active              Boolean           @default(true)
+  createdAt           DateTime          @default(now())
+  applications        Application[]
+  criteria            ReviewCriterion[]
 }
 
 model Application {
-  id             String @id @default(cuid())
-  referenceCode  String @unique
-  title          String
-  organization   String
-  summary        String @db.Text
-  requestedAmount Decimal @db.Decimal(14,2)
-  status         ApplicationStatus @default(DRAFT)
-  applicantId    String
-  fundingRoundId String
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-  applicant      User @relation("ApplicantApplications", fields: [applicantId], references: [id])
-  fundingRound   FundingRound @relation(fields: [fundingRoundId], references: [id])
-  assignments    ReviewAssignment[]
-  conflicts      ConflictOfInterest[]
-  comments       Comment[]
-  timeline       TimelineEvent[]
-  decision       ApplicationDecision?
+  id                    String                       @id @default(cuid())
+  referenceCode         String                       @unique
+  title                 String
+  organization          String
+  summary               String                       @db.Text
+  objectives            String?                      @db.Text
+  proposedSolution      String?                      @db.Text
+  expectedOutcomes      String?                      @db.Text
+  location              String?
+  projectDurationMonths Int?
+  applicantName         String?
+  applicantEmail        String?
+  budgetBreakdown       Json?
+  requestedAmount       Decimal                      @db.Decimal(14, 2)
+  status                ApplicationStatus            @default(DRAFT)
+  applicantId           String
+  fundingRoundId        String
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @updatedAt
+  applicant             User                         @relation("ApplicantApplications", fields: [applicantId], references: [id])
+  fundingRound          FundingRound                 @relation(fields: [fundingRoundId], references: [id])
+  assignments           ReviewAssignment[]
+  conflicts             ConflictOfInterest[]
+  comments              Comment[]
+  timeline              TimelineEvent[]
+  statusHistory         ApplicationStatusHistory[]
+  documents             ApplicationDocument[]
+  decisionHistory       ApplicationDecisionHistory[]
+  decision              ApplicationDecision?
+
   @@index([status, createdAt])
   @@index([fundingRoundId])
 }
 
 model ConflictOfInterest {
-  id          String @id @default(cuid())
-  reviewerId  String
-  applicationId String
-  reason      String @db.Text
-  active      Boolean @default(true)
-  reportedById String?
-  createdAt   DateTime @default(now())
-  reviewer    User @relation("ReviewerConflicts", fields: [reviewerId], references: [id])
-  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  reportedBy  User? @relation("ConflictReporter", fields: [reportedById], references: [id])
+  id              String         @id @default(cuid())
+  reviewerId      String
+  applicationId   String
+  reason          String         @db.Text
+  active          Boolean        @default(true)
+  status          ConflictStatus @default(CONFIRMED)
+  reportedById    String?
+  resolvedById    String?
+  resolvedAt      DateTime?
+  resolutionNotes String?        @db.Text
+  createdAt       DateTime       @default(now())
+  reviewer        User           @relation("ReviewerConflicts", fields: [reviewerId], references: [id])
+  application     Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  reportedBy      User?          @relation("ConflictReporter", fields: [reportedById], references: [id])
+  resolvedBy      User?          @relation("ConflictResolver", fields: [resolvedById], references: [id])
+
   @@unique([reviewerId, applicationId])
+  @@index([applicationId, status])
 }
 
 model ReviewAssignment {
-  id            String @id @default(cuid())
+  id            String           @id @default(cuid())
   applicationId String
   reviewerId    String
   status        AssignmentStatus @default(INVITED)
   dueAt         DateTime?
-  assignedAt    DateTime @default(now())
+  assignedAt    DateTime         @default(now())
   acceptedAt    DateTime?
-  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  reviewer      User @relation(fields: [reviewerId], references: [id])
+  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  reviewer      User             @relation(fields: [reviewerId], references: [id])
   review        Review?
+
   @@unique([applicationId, reviewerId])
   @@index([reviewerId, status])
 }
 
 model Review {
-  id             String @id @default(cuid())
-  assignmentId   String @unique
-  score          Int
-  recommendation Recommendation
-  strengths      String @db.Text
-  concerns       String @db.Text
-  comments       String @db.Text
-  submittedAt    DateTime @default(now())
+  id             String           @id @default(cuid())
+  assignmentId   String           @unique
+  score          Int?
+  recommendation Recommendation?
+  strengths      String?          @db.Text
+  concerns       String?          @db.Text
+  comments       String?          @db.Text
+  status         ReviewStatus     @default(SUBMITTED)
+  submittedAt    DateTime?
   assignment     ReviewAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  scores         ReviewScore[]
+}
+
+model ReviewCriterion {
+  id             String        @id @default(cuid())
+  fundingRoundId String
+  name           String
+  description    String?       @db.Text
+  weight         Int           @default(1)
+  maxScore       Int           @default(5)
+  createdAt      DateTime      @default(now())
+  fundingRound   FundingRound  @relation(fields: [fundingRoundId], references: [id], onDelete: Cascade)
+  scores         ReviewScore[]
+
+  @@unique([fundingRoundId, name])
+}
+
+model ReviewScore {
+  id          String          @id @default(cuid())
+  reviewId    String
+  criterionId String
+  score       Int
+  comments    String?         @db.Text
+  review      Review          @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  criterion   ReviewCriterion @relation(fields: [criterionId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, criterionId])
 }
 
 model ApplicationDecision {
-  id            String @id @default(cuid())
-  applicationId String @unique
+  id            String                       @id @default(cuid())
+  applicationId String                       @unique
   decision      Decision
-  rationale     String @db.Text
+  rationale     String                       @db.Text
   decidedById   String
-  decidedAt     DateTime @default(now())
-  application  Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  decidedAt     DateTime                     @default(now())
+  application   Application                  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  history       ApplicationDecisionHistory[]
+}
+
+model ApplicationDecisionHistory {
+  id             String               @id @default(cuid())
+  applicationId  String
+  decision       Decision
+  rationale      String               @db.Text
+  decidedById    String
+  decisionId     String?
+  decidedAt      DateTime             @default(now())
+  application    Application          @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  decidedBy      User                 @relation("DecisionActor", fields: [decidedById], references: [id])
+  decisionRecord ApplicationDecision? @relation(fields: [decisionId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId, decidedAt])
+}
+
+model ApplicationStatusHistory {
+  id             String             @id @default(cuid())
+  applicationId  String
+  previousStatus ApplicationStatus?
+  status         ApplicationStatus
+  reason         String?            @db.Text
+  actorId        String?
+  createdAt      DateTime           @default(now())
+  application    Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  actor          User?              @relation("StatusActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId, createdAt])
+}
+
+model ApplicationDocument {
+  id            String      @id @default(cuid())
+  applicationId String
+  uploadedById  String
+  originalName  String
+  storedName    String      @unique
+  contentType   String
+  sizeBytes     Int
+  createdAt     DateTime    @default(now())
+  removedAt     DateTime?
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  uploadedBy    User        @relation("DocumentUploader", fields: [uploadedById], references: [id])
+
+  @@index([applicationId, createdAt])
 }
 
 model Comment {
-  id            String @id @default(cuid())
+  id            String      @id @default(cuid())
   applicationId String
   authorId      String
-  body          String @db.Text
-  createdAt     DateTime @default(now())
+  body          String      @db.Text
+  isInternal    Boolean     @default(false)
+  createdAt     DateTime    @default(now())
   application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  author        User @relation(fields: [authorId], references: [id])
+  author        User        @relation(fields: [authorId], references: [id])
 }
 
 model TimelineEvent {
-  id            String @id @default(cuid())
+  id            String      @id @default(cuid())
   applicationId String
   actorId       String?
   event         String
-  detail        String? @db.Text
-  createdAt     DateTime @default(now())
+  detail        String?     @db.Text
+  createdAt     DateTime    @default(now())
   application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
   @@index([applicationId, createdAt])
 }
 
 model AuditLog {
-  id         String @id @default(cuid())
+  id         String   @id @default(cuid())
   actorId    String?
   action     String
   entityType String
@@ -197,17 +341,19 @@ model AuditLog {
   metadata   Json?
   ipAddress  String?
   createdAt  DateTime @default(now())
-  actor      User? @relation("AuditActor", fields: [actorId], references: [id])
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id])
+
   @@index([entityType, entityId, createdAt])
 }
 
 model Notification {
-  id        String @id @default(cuid())
+  id        String           @id @default(cuid())
   userId    String
   type      NotificationType
   message   String
   readAt    DateTime?
-  createdAt DateTime @default(now())
-  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@index([userId, readAt, createdAt])
 }

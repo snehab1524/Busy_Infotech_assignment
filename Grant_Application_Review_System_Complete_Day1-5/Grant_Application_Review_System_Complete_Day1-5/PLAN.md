@@ -32,3 +32,9 @@
 - [x] `npm run dev`
 - [x] `npm run test`
 - [x] `npm run build`
+
+## Completion follow-up
+
+The original Day 1–5 implementation has been extended with additive PostgreSQL workflow migrations, reviewer capacity/availability and COI resolution, draft/submitted rubric reviews, decision/status history, private documents, role-specific dashboards, and connected management/reporting screens. The live workflow checks and actual results are recorded in [TESTING.md](./TESTING.md); current implementation boundaries and release blockers are listed in [PROJECT_AUDIT.md](./PROJECT_AUDIT.md).
+
+Not complete for a production deployment: applicant self-service, email and scheduled deadline reminders, shared/scanned document storage, automated API integration tests, and resolution of the Prisma dependency audit findings.
