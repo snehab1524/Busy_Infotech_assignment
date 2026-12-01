@@ -1,0 +1,213 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  PROGRAM_OFFICER
+  REVIEWER
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  REVISION_REQUESTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum AssignmentStatus {
+  INVITED
+  ACCEPTED
+  DECLINED
+  COMPLETED
+}
+
+enum Recommendation {
+  STRONGLY_RECOMMEND
+  RECOMMEND
+  NEUTRAL
+  DO_NOT_RECOMMEND
+}
+
+enum Decision {
+  APPROVED
+  REJECTED
+  WAITLISTED
+  REVISION_REQUESTED
+}
+
+enum NotificationType {
+  ASSIGNMENT
+  COMMENT
+  DECISION
+  SYSTEM
+}
+
+model User {
+  id              String @id @default(cuid())
+  name            String
+  email           String @unique
+  passwordHash    String
+  role            Role @default(REVIEWER)
+  active          Boolean @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  sessions        RefreshSession[]
+  applications    Application[] @relation("ApplicantApplications")
+  assignments     ReviewAssignment[]
+  conflicts       ConflictOfInterest[] @relation("ReviewerConflicts")
+  reportedConflicts ConflictOfInterest[] @relation("ConflictReporter")
+  comments        Comment[]
+  notifications   Notification[]
+  auditEvents     AuditLog[] @relation("AuditActor")
+}
+
+model RefreshSession {
+  id        String @id @default(cuid())
+  tokenHash String @unique
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model FundingRound {
+  id          String @id @default(cuid())
+  name        String
+  description String? @db.Text
+  opensAt     DateTime
+  closesAt    DateTime
+  budget      Decimal @db.Decimal(14,2)
+  active      Boolean @default(true)
+  createdAt   DateTime @default(now())
+  applications Application[]
+}
+
+model Application {
+  id             String @id @default(cuid())
+  referenceCode  String @unique
+  title          String
+  organization   String
+  summary        String @db.Text
+  requestedAmount Decimal @db.Decimal(14,2)
+  status         ApplicationStatus @default(DRAFT)
+  applicantId    String
+  fundingRoundId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  applicant      User @relation("ApplicantApplications", fields: [applicantId], references: [id])
+  fundingRound   FundingRound @relation(fields: [fundingRoundId], references: [id])
+  assignments    ReviewAssignment[]
+  conflicts      ConflictOfInterest[]
+  comments       Comment[]
+  timeline       TimelineEvent[]
+  decision       ApplicationDecision?
+  @@index([status, createdAt])
+  @@index([fundingRoundId])
+}
+
+model ConflictOfInterest {
+  id          String @id @default(cuid())
+  reviewerId  String
+  applicationId String
+  reason      String @db.Text
+  active      Boolean @default(true)
+  reportedById String?
+  createdAt   DateTime @default(now())
+  reviewer    User @relation("ReviewerConflicts", fields: [reviewerId], references: [id])
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  reportedBy  User? @relation("ConflictReporter", fields: [reportedById], references: [id])
+  @@unique([reviewerId, applicationId])
+}
+
+model ReviewAssignment {
+  id            String @id @default(cuid())
+  applicationId String
+  reviewerId    String
+  status        AssignmentStatus @default(INVITED)
+  dueAt         DateTime?
+  assignedAt    DateTime @default(now())
+  acceptedAt    DateTime?
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  reviewer      User @relation(fields: [reviewerId], references: [id])
+  review        Review?
+  @@unique([applicationId, reviewerId])
+  @@index([reviewerId, status])
+}
+
+model Review {
+  id             String @id @default(cuid())
+  assignmentId   String @unique
+  score          Int
+  recommendation Recommendation
+  strengths      String @db.Text
+  concerns       String @db.Text
+  comments       String @db.Text
+  submittedAt    DateTime @default(now())
+  assignment     ReviewAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+}
+
+model ApplicationDecision {
+  id            String @id @default(cuid())
+  applicationId String @unique
+  decision      Decision
+  rationale     String @db.Text
+  decidedById   String
+  decidedAt     DateTime @default(now())
+  application  Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+}
+
+model Comment {
+  id            String @id @default(cuid())
+  applicationId String
+  authorId      String
+  body          String @db.Text
+  createdAt     DateTime @default(now())
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  author        User @relation(fields: [authorId], references: [id])
+}
+
+model TimelineEvent {
+  id            String @id @default(cuid())
+  applicationId String
+  actorId       String?
+  event         String
+  detail        String? @db.Text
+  createdAt     DateTime @default(now())
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  @@index([applicationId, createdAt])
+}
+
+model AuditLog {
+  id         String @id @default(cuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+  actor      User? @relation("AuditActor", fields: [actorId], references: [id])
+  @@index([entityType, entityId, createdAt])
+}
+
+model Notification {
+  id        String @id @default(cuid())
+  userId    String
+  type      NotificationType
+  message   String
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, readAt, createdAt])
+}

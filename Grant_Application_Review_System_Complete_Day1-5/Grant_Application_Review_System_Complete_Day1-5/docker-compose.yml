@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: grant-review-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: grant_review
+      POSTGRES_USER: grant_user
+      POSTGRES_PASSWORD: grant_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - grant_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grant_user -d grant_review"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  grant_postgres_data:
