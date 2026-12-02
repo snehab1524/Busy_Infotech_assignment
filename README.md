@@ -144,9 +144,9 @@ Render's free web service can sleep when idle, and its free PostgreSQL database 
 
 ## Deploy the frontend to Vercel
 
-The app's [Vercel configuration](<./Grant Orbit/Grant Orbit/vercel.json>) builds the frontend workspace and routes client-side pages to the React app.
+The [frontend Vercel configuration](<./Grant Orbit/Grant Orbit/frontend/vercel.json>) handles client-side routes. The backend is already deployed separately on Render, so deploy only the frontend workspace to Vercel.
 
-1. In Vercel, import this GitHub repository and set **Root Directory** to `Grant Orbit/Grant Orbit` (the workspace root, not its `frontend` subdirectory).
+1. In Vercel, import this GitHub repository and set **Root Directory** to `Grant Orbit/Grant Orbit/frontend`. Keep the Vite preset; do not configure a multi-service project.
 2. Add the environment variable `VITE_API_URL` with the value `https://grant-orbit-api.onrender.com/api/v1` for Production and Preview, then deploy.
 3. Copy the deployed frontend's HTTPS origin (for example, `https://your-project.vercel.app`). In Render, set both `CLIENT_ORIGIN` and `PUBLIC_APP_URL` to that exact origin, without a trailing slash, and redeploy the API. Add multiple comma-separated origins to `CLIENT_ORIGIN` only if you need more than one.
 4. Open the Vercel URL and test login and the dashboard. The first request to the sleeping Render API may take a minute to wake.
