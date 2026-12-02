@@ -1,93 +1,150 @@
-# Grant Application Review System
+# Grant Orbit
 
-A PostgreSQL-backed application for grant intake, reviewer assignment, conflict declarations, rubric-based reviews, funding decisions, reporting, and audit history. It is an extension of the existing Day 1–5 project, not a replacement.
+Grant Orbit is a grant application review system for managing funding rounds, applications, reviewer assignments, conflict declarations, evaluations, and funding decisions. It provides separate workflows for Admins, Program Officers, and Reviewers, with server-side authorization and a traceable application history.
 
 ## Features
 
-- Role-aware dashboards for administrators, program officers, and reviewers.
-- JWT authentication, Argon2id password hashing, hashed/rotated refresh sessions, and role-based API access.
-- Application create, update, detail, search, pagination, status transitions, comments, and private document handling.
-- Reviewer accounts and profiles, capacity/availability tracking, single and bulk assignment, and COI checks/resolution.
-- Draft and final reviews, evaluation criteria with weighted scoring, deadlines, and immutable submitted reviews.
-- Funding decisions with status history, decision history, notifications, timeline, audit log, performance metrics, and CSV export.
+- Role-specific dashboards for Admins, Program Officers, and Reviewers.
+- Reviewer access requests, role-bound invitations, password recovery, and session revocation.
+- Application and funding-round management, including search, pagination, status changes, comments, and document uploads.
+- Reviewer profiles, availability and workload checks, single and bulk assignment, and conflict-of-interest handling.
+- Assignment acceptance and reasoned decline workflows with notifications.
+- Draft and submitted reviews using the required Impact, Feasibility, and Budget Justification criteria. Each criterion is scored from 1 to 5 and requires a comment on submission.
+- Submitted reviews are read-only through the API. Funding decisions include rationale and history.
+- In-app notifications, deadline reminders, timeline and audit records, dashboards, reports, and CSV export.
 
 ## Technology
 
-- Frontend: React 18, TypeScript, Vite, React Router
-- Backend: Node.js, Express 4, TypeScript, Zod
-- Database: PostgreSQL 17, Prisma ORM
-- Security: Argon2id, JWT, Helmet, CORS allowlist, login rate limiting, private local document storage
+| Area | Technology |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, React Router |
+| API | Node.js, Express 4, TypeScript, Zod |
+| Database | PostgreSQL 17, Prisma |
+| Authentication | Argon2id password hashing, JWT access tokens, hashed refresh sessions |
+| Documents | Private local filesystem storage |
+
+The application is a modular monolith: one Express API serves the REST endpoints and connects to PostgreSQL. The frontend and backend are separate npm workspaces.
 
 ## Repository layout
 
 ```text
 backend/
-  prisma/                 Schema, additive migrations, and seed
+  prisma/                 Prisma schema, migrations, and seed
   src/routes/             REST API routes
   src/middleware/         Authentication, authorization, error handling
-  src/utils/              Workflow, scoring, and audit helpers
+  src/utils/              Workflow, scoring, and deadline helpers
 frontend/
-  src/                    React application and responsive styles
-docs/                     Historical project notes and decisions
+  src/                    React application and styles
+docs/                     Project plan, architecture, decisions, and AI log
 ```
 
 ## Prerequisites
 
-- Node.js 20+
-- npm 10+
-- PostgreSQL 15+ (PostgreSQL 17 is the supported development target)
+- Node.js 20 or newer
+- npm 10 or newer
+- PostgreSQL 15 or newer; PostgreSQL 17 is used by the included Compose file
+- Docker Desktop is optional if PostgreSQL is already available locally
 
-Docker Desktop is optional. The included `docker-compose.yml` runs only PostgreSQL.
+The checked-in `docker-compose.yml` starts PostgreSQL only. Its credentials and port mapping are for local development; do not reuse them in production.
 
 ## Local setup (PowerShell)
 
-1. Copy `.env.example` to `.env` in the project root.
-2. Set `DATABASE_URL` to a PostgreSQL role/database you own. The database role needs schema/table migration privileges; Prisma's production-safe `migrate deploy` command does not need permission to create a shadow database.
-3. Replace the JWT secrets and set a unique `SEED_USER_PASSWORD` of at least 12 characters. Do not reuse the example values.
-4. If using Docker, start PostgreSQL with `docker compose up -d postgres`. Otherwise start your PostgreSQL service and create the configured database.
-5. Install and initialize:
+From the repository root:
 
-```powershell
-npm install
-npm run db:generate
-npm run db:migrate
-npm run db:seed
-npm run dev
-```
+1. Create a local environment file:
 
-The migration command applies checked-in migrations without resetting data. The seed is idempotent and creates a demo program/application plus administrator, program officer, and reviewer accounts. Their login emails are `admin@grantreview.local`, `officer@grantreview.local`, and `reviewer@grantreview.local`; all use the `SEED_USER_PASSWORD` you configured in `.env`.
+   ```powershell
+   Copy-Item .env.example .env
+   ```
 
-- Frontend: http://localhost:5173
-- API health/readiness: http://localhost:4000/api/v1/health
+2. Set `DATABASE_URL` to the PostgreSQL database you will use. The example values match the local Compose service.
+3. Replace both JWT secrets with different, unique random values of at least 32 characters.
+4. Set `SEED_USER_PASSWORD` to a unique password of at least 12 characters. Do not use the example placeholder.
+5. Start PostgreSQL with Docker, or start your own PostgreSQL service:
 
-The health endpoint verifies PostgreSQL connectivity. The seed will fail clearly if `SEED_USER_PASSWORD` is missing, too short, or still set to the template value.
+   ```powershell
+   docker compose up -d postgres
+   ```
+
+6. Install dependencies, generate Prisma Client, apply migrations, seed demo data, and start the application:
+
+   ```powershell
+   npm install
+   npm run db:generate
+   npm run db:migrate
+   npm run db:seed
+   npm run dev
+   ```
+
+`npm run db:migrate` applies pending checked-in migrations; it does not reset the database. The seed is idempotent and creates a demo funding round, application, and Admin, Program Officer, and Reviewer accounts. Existing account passwords are not reset when the seed is run again.
+
+Open:
+
+- Frontend: <http://localhost:5173>
+- API health endpoint: <http://localhost:4000/api/v1/health>
+
+The health endpoint verifies PostgreSQL connectivity. Seeding fails clearly if `SEED_USER_PASSWORD` is missing, shorter than 12 characters, or still set to the template value.
+
+### Demo accounts
+
+The seed creates these login email addresses:
+
+| Role | Email |
+|---|---|
+| Admin | `admin@grantreview.local` |
+| Program Officer | `officer@grantreview.local` |
+| Reviewer | `reviewer@grantreview.local` |
+
+Use the `SEED_USER_PASSWORD` value configured before the accounts were first created. These are local demo accounts; change or remove them before any production deployment.
+
+## Account access and email
+
+All roles use the same sign-in page. After authentication, users are routed to their role's dashboard. Protected API endpoints independently enforce role and resource-level access.
+
+Public registration can request Reviewer access only. New requests are inactive until approved by an Admin. Admin and Program Officer accounts are provisioned by an Admin. Admins can invite any role; Program Officers can invite Reviewers. Invitation acceptance uses the role stored with the invitation rather than a role submitted by the browser.
+
+To send invitations and password-reset links by email, configure all SMTP values shown in `.env.example`. Without SMTP, an authorized inviter receives a one-time invitation URL to share securely. Password-reset email is unavailable until SMTP is configured. Invitation and reset tokens are stored hashed and expire.
 
 ## Useful commands
 
 | Command | Purpose |
 |---|---|
-| `npm run dev` | Run API and frontend |
-| `npm run build` | Type-check and production-build both workspaces |
+| `npm run dev` | Start the API and frontend |
+| `npm run build` | Type-check and build both workspaces |
 | `npm test` | Run backend unit tests |
+| `npm run test:integration` | Run API integration tests against the configured PostgreSQL database |
 | `npm run db:generate` | Generate Prisma Client |
 | `npm run db:migrate` | Apply pending PostgreSQL migrations |
-| `npm run db:seed` | Seed demo users/program/application |
+| `npm run db:seed` | Create or update demo data without resetting existing passwords |
 | `npm run db:studio` | Open Prisma Studio |
 
-## Configuration and file storage
+Integration tests require a configured PostgreSQL database. Review the test setup before running them against any database containing data you need to preserve.
 
-See `.env.example`. `DATABASE_URL`, both JWT secrets, `CLIENT_ORIGIN`, and `UPLOAD_DIR` configure the API. Uploaded PDF/PNG/JPEG files are limited to 10 MB, stored outside the database in the private `UPLOAD_DIR`, and excluded from Git. Back up this directory and the database together. Production should use private object storage, malware scanning, TLS, backups, and monitored secret management.
+## Configuration and document storage
+
+`.env.example` lists the supported settings. Key values include `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CLIENT_ORIGIN`, `PUBLIC_APP_URL`, `UPLOAD_DIR`, and `VITE_API_URL`. `CLIENT_ORIGIN` accepts a comma-separated allowlist; development also permits localhost Vite origins on ports 5173–5199.
+
+SMTP is optional. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` together to enable email.
+
+Uploaded PDF, PNG, and JPEG files are limited to 10 MB and stored outside the database in the private `UPLOAD_DIR`. Back up uploaded files and PostgreSQL together. Production should use private shared storage, malware scanning, TLS, backups, and monitored secret management.
 
 ## Documentation
 
-- [API.md](./API.md) — endpoint and request/response notes
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — application structure and data flow
-- [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md) — PostgreSQL models and relationships
-- [TESTING.md](./TESTING.md) — verified commands and coverage
-- [SECURITY.md](./SECURITY.md) — controls and deployment limitations
-- [PROJECT_AUDIT.md](./PROJECT_AUDIT.md) — implemented features, remaining gaps, and readiness
-- [PLAN.md](./PLAN.md) — original Day 1–5 work and completion follow-up
+- [API reference](./API.md)
+- [Architecture](./docs/architecture.md)
+- [Database schema](./DATABASE_SCHEMA.md)
+- [Testing guide](./TESTING.md)
+- [Security notes](./SECURITY.md)
+- [Project plan](./docs/plan.md)
+- [Technical decisions](./docs/decisions.md)
+- [AI assistance log](./docs/ai-prompts.md)
 
-## Known boundaries
+## Current limitations and production readiness
 
-Email delivery and scheduled reminder jobs are not configured. Notifications are in-app only. Document storage is local/private and needs an external storage/scanning service for multi-instance production. Applicant self-service is not a separate role in the current data model; applications are managed by program officers and reviewers.
+- Deadline reminders are in-app only. The API checks at startup and every 15 minutes for approaching and overdue review deadlines; there is no separate worker or email reminder service.
+- Uploaded documents use private local storage and are not malware-scanned. Multi-instance production requires shared private storage and a scanning policy.
+- Applicant self-service is not a separate user role; staff manage application records.
+- Refresh tokens are currently exchanged through the authentication API. Production browser authentication should use Secure, HttpOnly, SameSite cookies with an appropriate CSRF strategy.
+- The Compose file provisions PostgreSQL only. A complete production deployment, Nginx/TLS configuration, backup/restore drills, monitoring, and scale testing remain outstanding.
+
+See [SECURITY.md](./SECURITY.md) and [TESTING.md](./TESTING.md) for additional controls and verification details.

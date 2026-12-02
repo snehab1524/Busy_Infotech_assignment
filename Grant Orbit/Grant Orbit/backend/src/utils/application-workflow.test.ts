@@ -3,7 +3,10 @@ import { canTransitionApplication, weightedScore } from "./application-workflow"
 
 describe("application workflow", () => {
   it("allows valid transitions but rejects skipped or terminal transitions", () => {
-    expect(canTransitionApplication("SUBMITTED", "UNDER_REVIEW")).toBe(true);
+    expect(canTransitionApplication("SUBMITTED", "ASSIGNED")).toBe(true);
+    expect(canTransitionApplication("ASSIGNED", "UNDER_REVIEW")).toBe(true);
+    expect(canTransitionApplication("UNDER_REVIEW", "DECIDED")).toBe(true);
+    expect(canTransitionApplication("SUBMITTED", "UNDER_REVIEW")).toBe(false);
     expect(canTransitionApplication("DRAFT", "APPROVED")).toBe(false);
     expect(canTransitionApplication("ARCHIVED", "SUBMITTED")).toBe(false);
   });

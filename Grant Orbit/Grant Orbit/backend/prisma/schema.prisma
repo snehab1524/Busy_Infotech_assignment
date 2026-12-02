@@ -13,9 +13,18 @@ enum Role {
   REVIEWER
 }
 
+enum AccessRequestStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum ApplicationStatus {
   DRAFT
   SUBMITTED
+  ASSIGNED
+  DECIDED
   SCREENING
   UNDER_REVIEW
   ADDITIONAL_INFO_REQUIRED
@@ -76,27 +85,32 @@ enum NotificationType {
 }
 
 model User {
-  id                String                       @id @default(cuid())
-  name              String
-  email             String                       @unique
-  passwordHash      String
-  role              Role                         @default(REVIEWER)
-  active            Boolean                      @default(true)
-  createdAt         DateTime                     @default(now())
-  updatedAt         DateTime                     @updatedAt
-  sessions          RefreshSession[]
-  applications      Application[]                @relation("ApplicantApplications")
-  assignments       ReviewAssignment[]
-  conflicts         ConflictOfInterest[]         @relation("ReviewerConflicts")
-  reportedConflicts ConflictOfInterest[]         @relation("ConflictReporter")
-  comments          Comment[]
-  notifications     Notification[]
-  auditEvents       AuditLog[]                   @relation("AuditActor")
-  reviewerProfile   ReviewerProfile?
-  uploadedDocuments ApplicationDocument[]        @relation("DocumentUploader")
-  resolvedConflicts ConflictOfInterest[]         @relation("ConflictResolver")
-  decisionHistory   ApplicationDecisionHistory[] @relation("DecisionActor")
-  statusHistory     ApplicationStatusHistory[]   @relation("StatusActor")
+  id                  String                       @id @default(cuid())
+  name                String
+  email               String                       @unique
+  passwordHash        String
+  role                Role                         @default(REVIEWER)
+  active              Boolean                      @default(true)
+  accessRequestStatus AccessRequestStatus          @default(NONE)
+  authVersion         Int                          @default(0)
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
+  sessions            RefreshSession[]
+  applications        Application[]                @relation("ApplicantApplications")
+  assignments         ReviewAssignment[]
+  conflicts           ConflictOfInterest[]         @relation("ReviewerConflicts")
+  reportedConflicts   ConflictOfInterest[]         @relation("ConflictReporter")
+  comments            Comment[]
+  notifications       Notification[]
+  auditEvents         AuditLog[]                   @relation("AuditActor")
+  reviewerProfile     ReviewerProfile?
+  uploadedDocuments   ApplicationDocument[]        @relation("DocumentUploader")
+  resolvedConflicts   ConflictOfInterest[]         @relation("ConflictResolver")
+  decisionHistory     ApplicationDecisionHistory[] @relation("DecisionActor")
+  statusHistory       ApplicationStatusHistory[]   @relation("StatusActor")
+  sentInvitations     AccountInvitation[]          @relation("InvitationCreator")
+  passwordResetTokens PasswordResetToken[]
+  settingsUpdated     SystemSettings[]             @relation("SettingsUpdater")
 }
 
 model ReviewerProfile {
@@ -123,6 +137,34 @@ model RefreshSession {
   @@index([userId])
 }
 
+model AccountInvitation {
+  id          String    @id @default(cuid())
+  email       String
+  role        Role
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  invitedById String
+  invitedBy   User      @relation("InvitationCreator", fields: [invitedById], references: [id])
+
+  @@index([email, expiresAt])
+  @@index([invitedById, createdAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
 model FundingRound {
   id                  String            @id @default(cuid())
   name                String
@@ -141,6 +183,20 @@ model FundingRound {
   criteria            ReviewCriterion[]
 }
 
+model SystemSettings {
+  id                         Int      @id @default(1)
+  defaultReviewDueDays       Int      @default(14)
+  minimumSubmittedReviews    Int      @default(3)
+  defaultReviewerWorkload    Int      @default(5)
+  defaultCriterionMaxScore   Int      @default(5)
+  defaultCriterionWeight    Int      @default(1)
+  remindersEnabled           Boolean  @default(true)
+  reminderLeadHours          Int      @default(24)
+  updatedById                String?
+  updatedAt                  DateTime @updatedAt
+  updatedBy                  User?    @relation("SettingsUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
 model Application {
   id                    String                       @id @default(cuid())
   referenceCode         String                       @unique
@@ -157,6 +213,7 @@ model Application {
   budgetBreakdown       Json?
   requestedAmount       Decimal                      @db.Decimal(14, 2)
   status                ApplicationStatus            @default(DRAFT)
+  submissionDate        DateTime                     @default(now())
   applicantId           String
   fundingRoundId        String
   createdAt             DateTime                     @default(now())
@@ -174,6 +231,7 @@ model Application {
 
   @@index([status, createdAt])
   @@index([fundingRoundId])
+  @@index([submissionDate])
 }
 
 model ConflictOfInterest {
@@ -202,6 +260,7 @@ model ReviewAssignment {
   applicationId String
   reviewerId    String
   status        AssignmentStatus @default(INVITED)
+  declineReason String?          @db.Text
   dueAt         DateTime?
   assignedAt    DateTime         @default(now())
   acceptedAt    DateTime?
@@ -245,7 +304,7 @@ model ReviewScore {
   id          String          @id @default(cuid())
   reviewId    String
   criterionId String
-  score       Int
+  score       Int?
   comments    String?         @db.Text
   review      Review          @relation(fields: [reviewId], references: [id], onDelete: Cascade)
   criterion   ReviewCriterion @relation(fields: [criterionId], references: [id], onDelete: Cascade)
@@ -351,6 +410,7 @@ model Notification {
   userId    String
   type      NotificationType
   message   String
+  dedupeKey String?          @unique
   readAt    DateTime?
   createdAt DateTime         @default(now())
   user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)

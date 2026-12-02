@@ -12,9 +12,13 @@ import managementRoutes from "./routes/management";
 import documentRoutes from "./routes/documents";
 import { errorHandler, notFound } from "./middleware/errors";
 import { prisma } from "./config/db";
+import { isAllowedCorsOrigin } from "./utils/cors-origin";
 const app = express();
 app.use(helmet());
-app.use(cors({ origin: env.CLIENT_ORIGIN, credentials: true }));
+app.use(cors({
+  origin: (origin, callback) => callback(null, isAllowedCorsOrigin(origin, env.CLIENT_ORIGIN, env.NODE_ENV)),
+  credentials: true
+}));
 app.use(express.json({ limit: "1mb" }));
 app.get("/api/v1/health", async (_req, res) => {
   await prisma.$queryRaw`SELECT 1`;

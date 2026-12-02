@@ -1,29 +1,41 @@
-import { AssignmentStatus, ReviewStatus } from "@prisma/client";
+import { ApplicationStatus, AssignmentStatus, ReviewStatus } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db";
 import { authenticate, allowRoles } from "../middleware/auth";
 import { averageScore } from "../utils/scoring";
 import { HttpError } from "../utils/http-error";
+import { createOverdueReviewAlerts } from "../utils/deadline-reminders";
 
 const router = Router();
 router.use(authenticate);
 
 router.get("/summary", async (req, res) => {
   if (req.user!.role === "REVIEWER") {
-    const [assignments, submittedReviews, approved] = await Promise.all([
-      prisma.reviewAssignment.count({ where: { reviewerId: req.user!.id, status: { not: AssignmentStatus.DECLINED } } }),
+    const now = new Date();
+    const [assignments, pendingReviews, submittedReviews, overdueReviews, approved] = await Promise.all([
+      prisma.reviewAssignment.count({ where: { reviewerId: req.user!.id } }),
+      prisma.reviewAssignment.count({ where: { reviewerId: req.user!.id, status: { in: [AssignmentStatus.INVITED, AssignmentStatus.ACCEPTED] } } }),
       prisma.review.count({ where: { assignment: { reviewerId: req.user!.id }, status: ReviewStatus.SUBMITTED } }),
+      prisma.reviewAssignment.count({
+        where: {
+          reviewerId: req.user!.id,
+          status: { in: [AssignmentStatus.INVITED, AssignmentStatus.ACCEPTED] },
+          dueAt: { lt: now }
+        }
+      }),
       prisma.reviewAssignment.count({ where: { reviewerId: req.user!.id, application: { status: "APPROVED" } } })
     ]);
     return res.json({
       total: assignments,
       submitted: 0,
-      underReview: Math.max(assignments - submittedReviews, 0),
+      underReview: pendingReviews,
       approved,
       rejected: 0,
       assignments,
-      reviews: submittedReviews
+      reviews: submittedReviews,
+      pendingReviews,
+      overdueReviews
     });
   }
   if (!["ADMIN", "PROGRAM_OFFICER"].includes(req.user!.role)) throw new HttpError(403, "Insufficient permissions");
@@ -37,6 +49,119 @@ router.get("/summary", async (req, res) => {
     prisma.review.count({ where: { status: ReviewStatus.SUBMITTED } })
   ]);
   res.json({ total, submitted, underReview, approved, rejected, assignments, reviews });
+});
+
+router.get("/officer-dashboard", allowRoles("PROGRAM_OFFICER"), async (req, res) => {
+  const ownerId = req.user!.id;
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const currentWeekStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  currentWeekStart.setUTCDate(currentWeekStart.getUTCDate() - ((currentWeekStart.getUTCDay() + 6) % 7));
+  const firstWeekStart = new Date(currentWeekStart);
+  firstWeekStart.setUTCDate(firstWeekStart.getUTCDate() - 7 * 7);
+  await createOverdueReviewAlerts();
+  const settings = await prisma.systemSettings.findUniqueOrThrow({ where: { id: 1 } });
+  const openWhere = {
+    applicantId: ownerId,
+    status: { notIn: [ApplicationStatus.ARCHIVED, ApplicationStatus.DECIDED, ApplicationStatus.APPROVED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN] }
+  };
+  const [openApplications, pendingReviews, overdueAlerts, readyCandidates, statuses, rounds, requestedByRound, statusByRound, requestedThisMonth, recentDecisions] = await Promise.all([
+    prisma.application.count({ where: openWhere }),
+    prisma.reviewAssignment.count({
+      where: {
+        application: { applicantId: ownerId },
+        status: { in: [AssignmentStatus.INVITED, AssignmentStatus.ACCEPTED] }
+      }
+    }),
+    prisma.notification.count({
+      where: { userId: ownerId, readAt: null, dedupeKey: { startsWith: "overdue-review:" } }
+    }),
+    prisma.application.findMany({
+      where: { applicantId: ownerId, status: ApplicationStatus.UNDER_REVIEW },
+      select: {
+        assignments: {
+          select: { status: true, review: { select: { status: true } } }
+        }
+      }
+    }),
+    prisma.application.groupBy({
+      by: ["status"],
+      where: { applicantId: ownerId, status: { not: ApplicationStatus.ARCHIVED } },
+      _count: { _all: true }
+    }),
+    prisma.fundingRound.findMany({
+      orderBy: { opensAt: "desc" },
+      select: { id: true, name: true, status: true, budget: true, opensAt: true, closesAt: true }
+    }),
+    prisma.application.groupBy({
+      by: ["fundingRoundId"],
+      where: { applicantId: ownerId, status: { not: ApplicationStatus.ARCHIVED } },
+      _count: { _all: true },
+      _sum: { requestedAmount: true }
+    }),
+    prisma.application.groupBy({
+      by: ["fundingRoundId", "status"],
+      where: { applicantId: ownerId, status: { not: ApplicationStatus.ARCHIVED } },
+      _count: { _all: true }
+    }),
+    prisma.application.aggregate({
+      where: { applicantId: ownerId, createdAt: { gte: monthStart } },
+      _sum: { requestedAmount: true }
+    }),
+    prisma.applicationDecision.findMany({
+      where: { decidedAt: { gte: firstWeekStart }, application: { applicantId: ownerId } },
+      select: { decidedAt: true }
+    })
+  ]);
+  const statusByRoundMap = new Map<string, Array<{ status: string; count: number }>>();
+  for (const item of statusByRound) {
+    const list = statusByRoundMap.get(item.fundingRoundId) ?? [];
+    list.push({ status: item.status, count: item._count._all });
+    statusByRoundMap.set(item.fundingRoundId, list);
+  }
+  const totalsByRound = new Map(requestedByRound.map(item => [
+    item.fundingRoundId,
+    { applications: item._count._all, requestedAmount: item._sum.requestedAmount?.toString() ?? "0" }
+  ]));
+  const decisionReadyApplications = readyCandidates.filter(application => {
+    const completed = application.assignments.filter(assignment =>
+      assignment.status === AssignmentStatus.COMPLETED && assignment.review?.status === ReviewStatus.SUBMITTED
+    ).length;
+    return completed >= settings.minimumSubmittedReviews;
+  }).length;
+  const decidedPerWeek = Array.from({ length: 8 }, (_, index) => {
+    const weekStart = new Date(firstWeekStart);
+    weekStart.setUTCDate(weekStart.getUTCDate() + index * 7);
+    return { weekOf: weekStart.toISOString().slice(0, 10), count: 0 };
+  });
+  for (const decision of recentDecisions) {
+    const weekIndex = Math.floor((decision.decidedAt.getTime() - firstWeekStart.getTime()) / (7 * 24 * 60 * 60 * 1000));
+    if (weekIndex >= 0 && weekIndex < decidedPerWeek.length) decidedPerWeek[weekIndex].count += 1;
+  }
+  res.json({
+    openApplications,
+    pendingReviews,
+    overdueAlerts,
+    decisionReadyApplications,
+    requestedThisMonth: requestedThisMonth._sum.requestedAmount?.toString() ?? "0",
+    decidedPerWeek,
+    applicationStatus: statuses.map(item => ({ status: item.status, count: item._count._all })),
+    roundAnalytics: rounds.map(round => ({
+      ...round,
+      budget: round.budget.toString(),
+      ...(totalsByRound.get(round.id) ?? { applications: 0, requestedAmount: "0" }),
+      applicationStatus: statusByRoundMap.get(round.id) ?? []
+    }))
+  });
+});
+
+router.get("/program-officers", allowRoles("ADMIN", "PROGRAM_OFFICER"), async (_req, res) => {
+  const officers = await prisma.user.findMany({
+    where: { role: "PROGRAM_OFFICER", active: true },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" }
+  });
+  res.json(officers);
 });
 
 router.get("/applications/status", allowRoles("ADMIN", "PROGRAM_OFFICER"), async (_req, res) => {
@@ -89,9 +214,12 @@ router.get("/applications.csv", allowRoles("ADMIN", "PROGRAM_OFFICER"), async (_
       rows.push([app.referenceCode, app.title, app.organization, app.requestedAmount, app.status, "", "", "", app.decision?.decision].map(csvCell).join(","));
     }
     for (const assignment of app.assignments) {
+      const submittedReview = assignment.status === AssignmentStatus.COMPLETED && assignment.review?.status === ReviewStatus.SUBMITTED
+        ? assignment.review
+        : null;
       rows.push([
         app.referenceCode, app.title, app.organization, app.requestedAmount, app.status,
-        assignment.reviewer.name, assignment.review?.score, assignment.review?.recommendation, app.decision?.decision
+        assignment.reviewer.name, submittedReview?.score, submittedReview?.recommendation, app.decision?.decision
       ].map(csvCell).join(","));
     }
   }
@@ -116,7 +244,11 @@ router.get("/individual/:id", allowRoles("ADMIN", "PROGRAM_OFFICER"), async (req
     }
   });
   if (!app) throw new HttpError(404, "Application not found");
-  const scores = app.assignments.flatMap(assignment => assignment.review?.score == null ? [] : [assignment.review.score]);
+  const scores = app.assignments.flatMap(assignment =>
+    assignment.status !== AssignmentStatus.COMPLETED || assignment.review?.status !== ReviewStatus.SUBMITTED || assignment.review.score == null
+      ? []
+      : [assignment.review.score]
+  );
   res.json({
     application: app,
     reviewCount: scores.length,

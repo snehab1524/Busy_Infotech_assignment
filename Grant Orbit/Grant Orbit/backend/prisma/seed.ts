@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 import { PrismaClient, Role } from "@prisma/client";
 import argon2 from "argon2";
+import { REQUIRED_REVIEW_CRITERIA } from "../src/utils/review-criteria";
 dotenv.config({ path: "../.env" });
 const prisma = new PrismaClient();
 
@@ -9,6 +10,7 @@ async function main() {
   if (!seedPassword || seedPassword.length < 12 || seedPassword === "replace-with-a-unique-strong-password") {
     throw new Error("Set SEED_USER_PASSWORD to a unique password of at least 12 characters before seeding.");
   }
+  await prisma.systemSettings.upsert({ where: { id: 1 }, update: {}, create: {} });
   const passwordHash = await argon2.hash(seedPassword);
   const users = await Promise.all([
     prisma.user.upsert({ where: { email: "admin@grantreview.local" }, update: {}, create: { name: "System Admin", email: "admin@grantreview.local", passwordHash, role: Role.ADMIN } }),
@@ -24,11 +26,7 @@ async function main() {
       reviewDeadline: new Date("2027-01-15"), budget: 250000, status: "ACTIVE"
     }
   });
-  for (const criterion of [
-    { name: "Community impact", description: "Expected benefit to the target community.", weight: 3, maxScore: 5 },
-    { name: "Feasibility", description: "Realism of the proposed activities and timeline.", weight: 2, maxScore: 5 },
-    { name: "Budget and sustainability", description: "Value for money and long-term sustainability.", weight: 2, maxScore: 5 }
-  ]) {
+  for (const criterion of REQUIRED_REVIEW_CRITERIA) {
     await prisma.reviewCriterion.upsert({
       where: { fundingRoundId_name: { fundingRoundId: "demo-round-2026", name: criterion.name } },
       update: criterion,
