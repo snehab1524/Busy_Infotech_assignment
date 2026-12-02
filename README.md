@@ -131,6 +131,17 @@ SMTP is optional. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWOR
 
 Uploaded PDF, PNG, and JPEG files are limited to 10 MB and stored outside the database in the private `UPLOAD_DIR`. Back up uploaded files and PostgreSQL together. Production should use private shared storage, malware scanning, TLS, backups, and monitored secret management.
 
+## Deploy the backend to Render
+
+The root-level `render.yaml` provisions a free Render web service and PostgreSQL 17 database. To deploy:
+
+1. In Render, choose **New → Blueprint**, connect this repository, and select the `main` branch.
+2. When prompted, set `CLIENT_ORIGIN` and `PUBLIC_APP_URL` to the frontend's origin. Until the frontend is deployed, `http://localhost:5173` can be used for local-browser testing. Set `SEED_USER_PASSWORD` to a unique demo-only password of at least 12 characters; the initial deploy hook uses it to seed the Admin, Program Officer, Reviewer, and sample application.
+3. Apply the Blueprint. The API applies database migrations at startup. Check `https://<service-name>.onrender.com/api/v1/health` after deployment.
+4. Configure the frontend's `VITE_API_URL` as `https://<service-name>.onrender.com/api/v1`, then update `CLIENT_ORIGIN` and `PUBLIC_APP_URL` to the deployed frontend origin.
+
+Render's free web service can sleep when idle, and its free PostgreSQL database expires after 30 days. Local uploaded files are ephemeral on this plan. Do not use the seeded demo accounts or demo password for real users or production data.
+
 ## Documentation
 
 - [API reference](<./Grant Orbit/Grant Orbit/API.md>)
@@ -147,6 +158,6 @@ Uploaded PDF, PNG, and JPEG files are limited to 10 MB and stored outside the da
 - Uploaded documents use private local storage and are not malware-scanned. Multi-instance production requires shared private storage and a scanning policy.
 - Applicant self-service is not a separate user role; staff manage application records.
 - Refresh tokens are currently exchanged through the authentication API. Production browser authentication should use Secure, HttpOnly, SameSite cookies with an appropriate CSRF strategy.
-- The Compose file provisions PostgreSQL only. A complete production deployment, Nginx/TLS configuration, backup/restore drills, monitoring, and scale testing remain outstanding.
+- The Compose file provisions PostgreSQL only. A live Render deployment, backup/restore drills, monitoring, and scale testing remain outstanding; the Render Blueprint is provided as a starting point.
 
 See the [testing guide](<./Grant Orbit/Grant Orbit/TESTING.md>) and [technical decisions](<./Grant Orbit/Grant Orbit/docs/decisions.md>) for verification details and documented trade-offs.
