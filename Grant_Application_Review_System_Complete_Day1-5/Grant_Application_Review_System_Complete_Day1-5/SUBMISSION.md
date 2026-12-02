@@ -9,15 +9,15 @@
 
 There is no public deployment yet. The local application requires PostgreSQL and a configured `.env` file. The repository's Docker Compose file starts PostgreSQL only; it does not deploy the frontend or API.
 
-The demo accounts are created by the database seed. Their passwords come from `SEED_USER_PASSWORD` in the local `.env` file and are intentionally not committed here. A public reviewer demo will need a deployment and separately shared credentials.
+The demo accounts are created by the database seed. For a fresh local seed, set `SEED_USER_PASSWORD` in `.env` to the demo password shown below before running `npm run db:seed`. The seed does not reset passwords for accounts that already exist, so existing demo accounts must be reset explicitly. This shared password is for local evaluation only; do not use it on a publicly accessible deployment.
 
 ## Demo credentials
 
 | Role | Email | Password |
 |------|-------|----------|
-| Admin | `admin@grantreview.local` | Set locally with `SEED_USER_PASSWORD`; not published |
-| Program Officer | `officer@grantreview.local` | Set locally with `SEED_USER_PASSWORD`; not published |
-| Reviewer | `reviewer@grantreview.local` | Set locally with `SEED_USER_PASSWORD`; not published |
+| Admin | `admin@grantreview.local` | `GrantOrbitDemo1!` |
+| Program Officer | `officer@grantreview.local` | `GrantOrbitDemo1!` |
+| Reviewer | `reviewer@grantreview.local` | `GrantOrbitDemo1!` |
 
 ## Stack
 
