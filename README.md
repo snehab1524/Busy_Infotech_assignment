@@ -121,6 +121,8 @@ To send invitations and password-reset links by email, configure all SMTP values
 | `npm run db:seed` | Create or update demo data without resetting existing passwords |
 | `npm run db:studio` | Open Prisma Studio |
 
+To reset the three seeded demo accounts against Render, run `npm run db:reset-demo-passwords --workspace backend` from the application root with `RENDER_DATABASE_URL` set to Render's external PostgreSQL URL, `SEED_USER_PASSWORD` set to the desired demo password, and `CONFIRM_DEMO_PASSWORD_RESET=yes`. This resets only those demo passwords and revokes their sessions; never commit or share the database URL.
+
 Integration tests require a configured PostgreSQL database. Review the test setup before running them against any database containing data you need to preserve.
 
 ## Configuration and document storage
