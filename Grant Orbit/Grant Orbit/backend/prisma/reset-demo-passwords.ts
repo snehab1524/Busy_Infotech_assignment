@@ -12,9 +12,9 @@ const demoEmails = [
 ];
 
 async function main() {
-  const databaseUrl = process.env.RENDER_DATABASE_URL;
+  const databaseUrl = process.env.RENDER_DATABASE_URL || process.env.DATABASE_URL;
   if (!databaseUrl || !new URL(databaseUrl).hostname.endsWith(".render.com")) {
-    throw new Error("Set RENDER_DATABASE_URL to the Render external PostgreSQL URL.");
+    throw new Error("Set RENDER_DATABASE_URL or DATABASE_URL to the Render external PostgreSQL URL.");
   }
   if (process.env.CONFIRM_DEMO_PASSWORD_RESET !== "yes") {
     throw new Error("Set CONFIRM_DEMO_PASSWORD_RESET=yes to confirm this one-time reset.");
