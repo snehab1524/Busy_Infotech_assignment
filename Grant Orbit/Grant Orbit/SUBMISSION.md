@@ -3,7 +3,7 @@
 ## Links
 
 - **GitHub repository:** <https://github.com/snehab1524/Busy_Infotech_assignment>
-- **Live application:** <https://busyinfotechassignment-frontend.vercel.app/login>
+- **Live application:** <https://busyinfotechassignment-frontend.vercel.app/>
 - **API health:** <https://grant-orbit-api.onrender.com/api/v1/health>
 
 ## Notes for the reviewer
@@ -18,9 +18,9 @@ This is a take-home demo, not a production-ready deployment. The test notes docu
 
 | Role | Email | Password |
 |------|-------|----------|
-| Admin | `admin@grantreview.local` | Provided privately; not stored in this repository |
-| Program Officer | `officer@grantreview.local` | Provided privately; not stored in this repository |
-| Reviewer | `reviewer@grantreview.local` | Provided privately; not stored in this repository |
+| Admin | `admin@grantreview.local` | GrantOrbit123@ |
+| Program Officer | `officer@grantreview.local` | GrantOrbit123@ |
+| Reviewer | `reviewer@grantreview.local` | GrantOrbit123@ |
 
 ## Stack
 
@@ -48,7 +48,7 @@ This is a take-home demo, not a production-ready deployment. The test notes docu
 
 ## How much time did you actually spend?
 
-Approximately 11 hours, including requirement analysis, implementation, testing, deployment, troubleshooting, and documentation.
+Approximately 13 hours, including requirement analysis, implementation, testing, deployment, troubleshooting, and documentation.
 
 ## What would you do next, with another 12 hours?
 
